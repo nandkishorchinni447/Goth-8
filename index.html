@@ -54,9 +54,15 @@ button{
 .progress{height:6px;background:#020617;border-radius:10px;overflow:hidden;margin-top:8px}
 .bar{height:100%;width:100%;background:linear-gradient(90deg,var(--accent),#60a5fa)}
 .small{text-align:center;font-size:12px;opacity:.6}
+
+/* MODAL */
 .modal{
-  position:fixed;inset:0;background:rgba(0,0,0,.7);
-  display:flex;align-items:center;justify-content:center;
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,.75);
+  display:flex;
+  align-items:center;
+  justify-content:center;
 }
 .modal .card{text-align:center}
 </style>
@@ -92,21 +98,20 @@ button{
 </div>
 
 <div class="small">Personal Best: <span id="pb">0</span></div>
-
 </div>
 
-<!-- HEART CONFIRM MODAL -->
-<div class="modal hidden" id="heartModal">
+<!-- FAIL DECISION MODAL -->
+<div class="modal hidden" id="failModal">
   <div class="card">
-    <h3>Use Hearts?</h3>
-    <p id="heartCostText"></p>
-    <button onclick="confirmHeart()">Use Hearts</button>
-    <button onclick="cancelHeart()">End Game</button>
+    <h3>You Failed</h3>
+    <p id="failText"></p>
+    <button onclick="continueGame()">Continue</button>
+    <button onclick="endGame()">Quit</button>
   </div>
 </div>
 
 <script>
-/* ========= STATE ========= */
+/* ===== STATE ===== */
 let score=0,correct=0,total=0;
 let difficulty=1,timeLimit=2500;
 let answer,timer,startTime;
@@ -118,9 +123,8 @@ let pb=+localStorage.getItem("pb")||0;
 
 let friendMode=false;
 let totalTime=0;
-let pendingFail=false;
 
-/* ========= TASKS ========= */
+/* ===== TASKS ===== */
 const tasks=[
 ()=>{let a=r(1,9),b=r(1,9);answer=a+b;return `${a} + ${b}`},
 ()=>{let d=["⬆️","⬇️","⬅️","➡️"];answer=d[r(0,3)];return "Tap "+answer},
@@ -130,7 +134,7 @@ const tasks=[
  return `<span style="color:${d.toLowerCase()}">${w}</span><br>Match?`}
 ];
 
-/* ========= DAILY STREAK ========= */
+/* ===== DAILY STREAK ===== */
 (function(){
  let today=new Date().toDateString();
  if(lastDay!==today){
@@ -143,11 +147,11 @@ const tasks=[
  }
 })();
 
-/* ========= GAME ========= */
+/* ===== GAME FLOW ===== */
 function startSolo(){friendMode=false;start()}
 function startFriend(){
  friendMode=true;
- alert("Friend Mode:\n7 rounds\nNo hearts\nWinner = Accuracy → Time");
+ alert("Friend Mode:\n7 rounds\nNo hearts\nAccuracy → Time");
  start();
 }
 
@@ -199,41 +203,36 @@ function select(v,b){
    setTimeout(next,200);
  }else{
    b.classList.add("wrong");
-   handleFail();
+   onFail();
  }
  updateUI();
 }
 
-function handleFail(){
+function onFail(){
  if(friendMode){next();return;}
- pendingFail=true;
  let cost=1+(failCount*2);
- document.getElementById("heartCostText").textContent=
-   `Spend ${cost} ❤️ to continue?`;
- document.getElementById("heartModal").classList.remove("hidden");
+ document.getElementById("failText").textContent=
+   hearts>=cost
+   ? `Use ${cost} ❤️ to continue?`
+   : `Not enough hearts to continue.`;
+ document.getElementById("failModal").classList.remove("hidden");
 }
 
-function confirmHeart(){
+function continueGame(){
  let cost=1+(failCount*2);
  if(hearts>=cost){
    hearts-=cost;
    failCount++;
-   closeModal();
+   closeFail();
    next();
  }else{
-   closeModal();
+   closeFail();
    endGame();
  }
 }
 
-function cancelHeart(){
- closeModal();
- endGame();
-}
-
-function closeModal(){
- pendingFail=false;
- document.getElementById("heartModal").classList.add("hidden");
+function closeFail(){
+ document.getElementById("failModal").classList.add("hidden");
 }
 
 function startTimer(){
@@ -241,7 +240,10 @@ function startTimer(){
  timer=setInterval(()=>{
    let p=1-(Date.now()-s)/timeLimit;
    document.getElementById("bar").style.width=(p*100)+"%";
-   if(p<=0){clearInterval(timer);handleFail();}
+   if(p<=0){
+     clearInterval(timer);
+     onFail();
+   }
  },30);
 }
 
@@ -251,6 +253,7 @@ function scale(){
 }
 
 function endGame(){
+ closeFail();
  document.getElementById("game").classList.add("hidden");
  document.getElementById("over").classList.remove("hidden");
  let acc=(correct/total*100)|0;
