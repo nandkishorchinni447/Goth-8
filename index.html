@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Brain Reactor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#020617">
+
+<style>
+:root{
+  --bg:#020617;
+  --card:#0f172a;
+  --accent:#38bdf8;
+  --good:#22c55e;
+  --bad:#ef4444;
+  --text:#e5e7eb;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:system-ui,Segoe UI,Roboto;
+  background:radial-gradient(circle at top,#020617,#000);
+  color:var(--text);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:100vh;
+}
+.app{width:100%;max-width:420px;padding:16px}
+h1{text-align:center;margin:8px 0}
+.card{
+  background:var(--card);
+  border-radius:16px;
+  padding:16px;
+  box-shadow:0 0 30px #000;
+  margin-top:12px;
+}
+button{
+  width:100%;
+  padding:14px;
+  margin-top:10px;
+  background:#020617;
+  color:white;
+  border:none;
+  border-radius:14px;
+  font-size:16px;
+}
+.task{font-size:26px;text-align:center;margin:16px 0}
+.options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.correct{background:var(--good)}
+.wrong{background:var(--bad)}
+.hidden{display:none}
+.stats{display:flex;justify-content:space-between;font-size:13px}
+.progress{height:6px;background:#020617;border-radius:10px;overflow:hidden;margin-top:8px}
+.bar{height:100%;width:100%;background:linear-gradient(90deg,var(--accent),#60a5fa)}
+.small{text-align:center;font-size:12px;opacity:.6}
+.modal{
+  position:fixed;inset:0;background:rgba(0,0,0,.7);
+  display:flex;align-items:center;justify-content:center;
+}
+.modal .card{text-align:center}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+<h1>🧠 Brain Reactor</h1>
+
+<div class="stats">
+  <div>Score: <span id="score">0</span></div>
+  <div>❤️ <span id="hearts">0</span></div>
+  <div>🔥 <span id="streak">0</span></div>
+</div>
+
+<div class="progress"><div class="bar" id="bar"></div></div>
+
+<div class="card" id="menu">
+  <button onclick="startSolo()">Solo</button>
+  <button onclick="startFriend()">Friend Mode</button>
+</div>
+
+<div class="card hidden" id="game">
+  <div class="task" id="task"></div>
+  <div class="options" id="options"></div>
+</div>
+
+<div class="card hidden" id="over">
+  <h3 id="finalScore"></h3>
+  <p id="finalStats"></p>
+  <button onclick="restart()">Back to Menu</button>
+</div>
+
+<div class="small">Personal Best: <span id="pb">0</span></div>
+
+</div>
+
+<!-- HEART CONFIRM MODAL -->
+<div class="modal hidden" id="heartModal">
+  <div class="card">
+    <h3>Use Hearts?</h3>
+    <p id="heartCostText"></p>
+    <button onclick="confirmHeart()">Use Hearts</button>
+    <button onclick="cancelHeart()">End Game</button>
+  </div>
+</div>
+
+<script>
+/* ========= STATE ========= */
+let score=0,correct=0,total=0;
+let difficulty=1,timeLimit=2500;
+let answer,timer,startTime;
+let failCount=0;
+let hearts=+localStorage.getItem("hearts")||3;
+let streak=+localStorage.getItem("streak")||0;
+let lastDay=localStorage.getItem("lastDay");
+let pb=+localStorage.getItem("pb")||0;
+
+let friendMode=false;
+let totalTime=0;
+let pendingFail=false;
+
+/* ========= TASKS ========= */
+const tasks=[
+()=>{let a=r(1,9),b=r(1,9);answer=a+b;return `${a} + ${b}`},
+()=>{let d=["⬆️","⬇️","⬅️","➡️"];answer=d[r(0,3)];return "Tap "+answer},
+()=>{let c=["RED","BLUE","GREEN"];
+ let w=c[r(0,2)],d=c[r(0,2)];
+ answer=(w===d?"YES":"NO");
+ return `<span style="color:${d.toLowerCase()}">${w}</span><br>Match?`}
+];
+
+/* ========= DAILY STREAK ========= */
+(function(){
+ let today=new Date().toDateString();
+ if(lastDay!==today){
+   let y=new Date();y.setDate(y.getDate()-1);
+   streak=(lastDay===y.toDateString())?streak+1:1;
+   hearts+=1;
+   if(streak%5===0) hearts+=3;
+   localStorage.setItem("streak",streak);
+   localStorage.setItem("lastDay",today);
+ }
+})();
+
+/* ========= GAME ========= */
+function startSolo(){friendMode=false;start()}
+function startFriend(){
+ friendMode=true;
+ alert("Friend Mode:\n7 rounds\nNo hearts\nWinner = Accuracy → Time");
+ start();
+}
+
+function start(){
+ score=correct=total=failCount=totalTime=0;
+ difficulty=1;timeLimit=2500;
+ document.getElementById("menu").classList.add("hidden");
+ document.getElementById("over").classList.add("hidden");
+ document.getElementById("game").classList.remove("hidden");
+ next();
+ updateUI();
+}
+
+function next(){
+ if(friendMode && total>=7){endGame();return;}
+ total++;
+ let q=tasks[r(0,tasks.length-1)]();
+ document.getElementById("task").innerHTML=q;
+ buildOptions();
+ startTimer();
+ startTime=Date.now();
+}
+
+function buildOptions(){
+ let o=document.getElementById("options");
+ o.innerHTML="";
+ let arr=[answer];
+ while(arr.length<4){
+   let f=Math.random()>0.5?r(1,18):["YES","NO","⬆️","⬇️","⬅️","➡️"][r(0,5)];
+   if(!arr.includes(f))arr.push(f);
+ }
+ arr.sort(()=>Math.random()-0.5);
+ arr.forEach(v=>{
+   let b=document.createElement("button");
+   b.innerHTML=v;
+   b.onclick=()=>select(v,b);
+   o.appendChild(b);
+ });
+}
+
+function select(v,b){
+ clearInterval(timer);
+ totalTime+=Date.now()-startTime;
+ if(v==answer){
+   b.classList.add("correct");
+   score+=10*difficulty;
+   correct++;
+   scale();
+   setTimeout(next,200);
+ }else{
+   b.classList.add("wrong");
+   handleFail();
+ }
+ updateUI();
+}
+
+function handleFail(){
+ if(friendMode){next();return;}
+ pendingFail=true;
+ let cost=1+(failCount*2);
+ document.getElementById("heartCostText").textContent=
+   `Spend ${cost} ❤️ to continue?`;
+ document.getElementById("heartModal").classList.remove("hidden");
+}
+
+function confirmHeart(){
+ let cost=1+(failCount*2);
+ if(hearts>=cost){
+   hearts-=cost;
+   failCount++;
+   closeModal();
+   next();
+ }else{
+   closeModal();
+   endGame();
+ }
+}
+
+function cancelHeart(){
+ closeModal();
+ endGame();
+}
+
+function closeModal(){
+ pendingFail=false;
+ document.getElementById("heartModal").classList.add("hidden");
+}
+
+function startTimer(){
+ let s=Date.now();
+ timer=setInterval(()=>{
+   let p=1-(Date.now()-s)/timeLimit;
+   document.getElementById("bar").style.width=(p*100)+"%";
+   if(p<=0){clearInterval(timer);handleFail();}
+ },30);
+}
+
+function scale(){
+ difficulty=Math.min(5,difficulty+0.1);
+ timeLimit=Math.max(900,timeLimit-80);
+}
+
+function endGame(){
+ document.getElementById("game").classList.add("hidden");
+ document.getElementById("over").classList.remove("hidden");
+ let acc=(correct/total*100)|0;
+ if(score>pb){pb=score;localStorage.setItem("pb",pb);}
+ localStorage.setItem("hearts",hearts);
+ document.getElementById("finalScore").textContent="Score: "+score;
+ document.getElementById("finalStats").textContent=
+   friendMode
+   ? `Accuracy: ${acc}% • Time: ${(totalTime/1000).toFixed(2)}s`
+   : `Accuracy: ${acc}% • Hearts left: ${hearts}`;
+ updateUI();
+}
+
+function restart(){
+ document.getElementById("menu").classList.remove("hidden");
+ document.getElementById("over").classList.add("hidden");
+}
+
+function updateUI(){
+ document.getElementById("score").textContent=score;
+ document.getElementById("hearts").textContent=hearts;
+ document.getElementById("streak").textContent=streak;
+ document.getElementById("pb").textContent=pb;
+}
+
+function r(a,b){return Math.floor(Math.random()*(b-a+1))+a}
+</script>
+</body>
+</html>
